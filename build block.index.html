@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Rumah Kampung Raya</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body { background: #0b192c; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: sans-serif; }
+  #box { position: relative; width: 100%; max-width: 420px; height: 100vh; background: linear-gradient(to bottom, #0f2027, #203a43 65%, #1e4d2b); overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #score { position: absolute; top: 20px; width: 100%; text-align: center; font-size: 3.2rem; font-weight: bold; color: #ffd700; text-shadow: 0 3px 6px #000; pointer-events: none; z-index: 5; }
+  #badge { position: absolute; top: 82px; width: 100%; text-align: center; font-size: 1rem; font-weight: bold; color: #ffeaa7; opacity: 0; transition: opacity 0.25s; pointer-events: none; z-index: 5; }
+  .screen { position: absolute; inset: 0; background: rgba(10, 22, 34, 0.86); display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 22px; color: #fff; z-index: 10; }
+  .hide { display: none !important; }
+  h1 { color: #ffd700; margin-bottom: 10px; }
+  .msg { background: #1b5e20; border: 2px solid #ffd700; border-radius: 12px; padding: 16px; margin: 18px 0; font-size: 1.15rem; font-weight: bold; line-height: 1.4; }
+  button { background: #f1c40f; color: #1a252f; border: none; padding: 14px 36px; font-size: 1.15rem; font-weight: bold; border-radius: 50px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<div id="box">
+  <div id="score">0</div>
+  <div id="badge">✨ SUSUNAN TEPAT! ✨</div>
+  <canvas id="c"></canvas>
+
+  <div id="start" class="screen">
+    <h1>🌙 Rumah Kampung Raya</h1>
+    <p style="margin-bottom:22px; color:#d1d8e0;">Sentuh skrin untuk menyusun tingkat rumah kayu kampung menjelang Syawal!</p>
+    <button onclick="startGame()">Mula Membina</button>
+  </div>
+
+  <div id="over" class="screen hide">
+    <h1>Binaan Terhenti!</h1>
+    <p style="font-size:1.2rem; margin-top:8px;">Tingkat Dibina: <strong id="fscore" style="color:#ffd700;">0</strong></p>
+    <div class="msg">✨ Pesanan Aidilfitri ✨<br><br>"Ikatan keluarga bermula dari ukhuwah yang erat"</div>
+    <button onclick="startGame()">Bina Semula</button>
+  </div>
+</div>
+
+<script>
+const c = document.getElementById('c'), ctx = c.getContext('2d');
+const box = document.getElementById('box'), badge = document.getElementById('badge');
+function resize() { c.width = box.clientWidth; c.height = box.clientHeight; }
+window.onresize = resize; resize();
+
+let audioCtx = null;
+function knock(perfect, combo) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  if (!audioCtx) audioCtx = new AC();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(perfect ? 320 + combo * 20 : 180, t);
+  o.frequency.exponentialRampToValueAtTime(70, t + 0.09);
+  g.gain.setValueAtTime(0.6, t);
+  g.gain.exponentialRampToValueAtTime(0.01, t + 0.11);
+  o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + 0.12);
+}
+
+let state = 'START', score = 0, combo = 0, blocks = [], cur = null, camY = 0, shake = 0, dust = [], debris = [];
+const bH = 38, colors = ['#8d5524', '#a0522d', '#6b4423', '#b5651d'];
+const stars = Array.from({length: 30}, () => ({ x: Math.random()*420, y: Math.random()*450, r: Math.random()*1.6+0.5 }));
+
+function startGame() {
+  state = 'PLAY'; score = 0; combo = 0; camY = 0; dust = []; debris = [];
+  document.getElementById('score').innerText = '0';
+  document.getElementById('start').classList.add('hide');
+  document.getElementById('over').classList.add('hide');
+  let w = Math.min(210, c.width * 0.56);
+  blocks = [{ x: (c.width - w)/2, y: c.height - 95, w: w, col: '#5c3a21', base: true }];
+  spawn();
+}
+
+function spawn() {
+  let prev = blocks[blocks.length - 1], dir = score % 2 === 0 ? 1 : -1;
+  cur = { x: dir === 1 ? 0 : c.width - prev.w, y: prev.y - bH, w: prev.w, vx: Math.min(6.2, 2.6 + score * 0.16) * dir, col: colors[score % 4] };
+}
+
+function drop() {
+  if (state !== 'PLAY' || !cur) return;
+  let prev = blocks[blocks.length - 1];
+  let s = Math.max(cur.x, prev.x), e = Math.min(cur.x + cur.w, prev.x + prev.w), ow = e - s;
+  if (ow <= 4) {
+    debris.push({ x: cur.x, y: cur.y, w: cur.w, vy: 2, col: cur.col });
+    state = 'OVER'; cur = null;
+    document.getElementById('fscore').innerText = score;
+    document.getElementById('over').classList.remove('hide');
+    return;
+  }
+  let perf = Math.abs(cur.x - prev.x) <= 7;
+  if (perf) {
+    s = prev.x; ow = prev.w; combo++;
+    badge.style.opacity = '1'; setTimeout(() => badge.style.opacity = '0', 600);
+  } else {
+    combo = 0;
+    let dx = cur.x < prev.x ? cur.x : prev.x + prev.w;
+    debris.push({ x: dx, y: cur.y, w: cur.w - ow, vy: 1, col: cur.col });
+  }
+  knock(perf, combo); shake = perf ? 6 : 3;
+  for (let i = 0; i < (perf ? 18 : 8); i++) dust.push({ x: s + Math.random()*ow, y: cur.y + bH, vx: (Math.random()-0.5)*4, vy: -Math.random()*3, col: perf ? '#ffd700' : '#d7ccc8', life: 1 });
+  blocks.push({ x: s, y: cur.y, w: ow, col: cur.col, glow: perf ? 1 : 0 });
+  score++; document.getElementById('score').innerText = score;
+  if (blocks.length > 6) camY += bH;
+  spawn();
+}
+
+function drawBlock(b, y) {
+  if (b.base) {
+    ctx.fillStyle = '#3e2723'; ctx.fillRect(b.x + 12, y + bH, 12, 35); ctx.fillRect(b.x + b.w - 24, y + bH, 12, 35);
+    ctx.fillStyle = '#6d4c41'; ctx.fillRect(b.x + b.w/2 - 14, y + bH, 28, 35);
+  }
+  ctx.fillStyle = b.col; ctx.fillRect(b.x, y, b.w, bH);
+  if (b.glow > 0) { ctx.fillStyle = `rgba(255,215,0,${b.glow*0.45})`; ctx.fillRect(b.x, y, b.w, bH); b.glow -= 0.04; }
+  ctx.strokeStyle = '#3e2723'; ctx.lineWidth = 2; ctx.strokeRect(b.x, y, b.w, bH);
+  if (b.w > 45) { ctx.fillStyle = '#ffeaa7'; ctx.fillRect(b.x + b.w/2 - 8, y + 9, 16, 20); }
+  if ((!cur || b !== cur) && b === blocks[blocks.length - 1] && state !== 'PLAY') {
+    ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.moveTo(b.x - 10, y); ctx.lineTo(b.x + b.w/2, y - 24); ctx.lineTo(b.x + b.w + 10, y); ctx.fill();
+  }
+}
+
+function loop() {
+  ctx.save(); ctx.clearRect(0, 0, c.width, c.height);
+  if (shake > 0) { ctx.translate((Math.random()-0.5)*4, (Math.random()-0.5)*4); shake--; }
+  const w = c.width, h = c.height;
+
+  ctx.fillStyle = '#fff';
+  for (let s of stars) { ctx.beginPath(); ctx.arc(s.x % w, s.y, s.r, 0, Math.PI*2); ctx.fill(); }
+  ctx.fillStyle = '#ffd700'; ctx.beginPath(); ctx.arc(w - 60, 90, 22, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#132736'; ctx.beginPath(); ctx.arc(w - 52, 84, 19, 0, Math.PI*2); ctx.fill();
+
+  let gy = h - 60 + camY;
+  if (gy < h + 80) {
+    ctx.fillStyle = '#1e4d2b'; ctx.fillRect(0, gy, w, 100);
+    [28, w - 28].forEach(px => {
+      ctx.fillStyle = '#5d4037'; ctx.fillRect(px - 2, gy - 26, 4, 26);
+      ctx.fillStyle = '#ff9f1a'; ctx.beginPath(); ctx.arc(px, gy - 30, 5 + Math.sin(Date.now()*0.02)*1.2, 0, Math.PI*2); ctx.fill();
+    });
+  }
+
+  for (let b of blocks) drawBlock(b, b.y + camY);
+  if (state === 'PLAY' && cur) {
+    cur.x += cur.vx;
+    if (cur.x <= 0 || cur.x + cur.w >= w) cur.vx *= -1;
+    drawBlock(cur, cur.y + camY);
+  }
+  for (let i = debris.length - 1; i >= 0; i--) {
+    let d = debris[i]; d.vy += 0.5; d.y += d.vy;
+    ctx.fillStyle = d.col; ctx.fillRect(d.x, d.y + camY, d.w, bH);
+    if (d.y + camY > h + 50) debris.splice(i, 1);
+  }
+  for (let i = dust.length - 1; i >= 0; i--) {
+    let p = dust[i]; p.x += p.vx; p.y += p.vy; p.vy += 0.15; p.life -= 0.03;
+    ctx.fillStyle = p.col; ctx.globalAlpha = Math.max(0, p.life); ctx.fillRect(p.x, p.y + camY, 4, 4); ctx.globalAlpha = 1;
+    if (p.life <= 0) dust.splice(i, 1);
+  }
+  ctx.restore(); requestAnimationFrame(loop);
+}
+
+c.addEventListener('pointerdown', drop);
+loop();
+</script>
+</body>
+</html>
